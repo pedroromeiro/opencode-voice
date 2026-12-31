@@ -10,31 +10,103 @@
 > Desktop, so this repository is archived and no longer maintained. Existing
 > releases remain available on npm, and forks are welcome under the MIT license.
 
+> [!NOTE]
+> This is a modified copy. Gemini transcription, live dictation, Fish Audio, and
+> the `ffmpeg` fallback are **not** in the npm package
+> `@renjfk/opencode-voice`; load the plugin from a local path to use them.
+
 Speech-to-text and text-to-speech plugin for [OpenCode](https://opencode.ai/).
 
-Record voice prompts with local whisper transcription, hear assistant responses
-spoken aloud via Piper TTS. Both directions use an LLM to normalize text for
-natural speech (fixing homophones, splitting camelCase identifiers, summarizing
+Dictate prompts and hear assistant responses spoken aloud, using cloud services,
+local models, or a mix of both:
+
+| Feature        | Cloud                                             | Local                     |
+| -------------- | ------------------------------------------------- | ------------------------- |
+| Speech-to-text | Gemini (live or recorded), OpenAI-compatible APIs | whisper.cpp               |
+| Text-to-speech | Fish Audio                                        | Piper                     |
+| Normalization  | Any OpenAI-compatible endpoint, including Gemini  | Ollama, vLLM, and similar |
+
+With Gemini Live, the text is typed into the prompt input while you speak.
+Recorded transcriptions and spoken responses go through an LLM that normalizes
+the text (fixing homophones, splitting camelCase identifiers, summarizing
 code-heavy responses, etc.).
 
 ## Install
 
-Add to `~/.config/opencode/cli.json` (create it if it doesn't exist; this is a
-TUI-only plugin, so the server-side `opencode.json` cannot load it). You must
-configure at least `endpoint` and `model`:
+This is a TUI-only plugin, so it is configured in
+`~/.config/opencode/cli.json` (create it if it doesn't exist); the server-side
+`opencode.json` cannot load it.
 
 > [!NOTE]
 > **Clobbering default keybinds.** This plugin uses `ctrl+r` for voice
-> recording, but OpenCode assigns it to session rename by default. Session
-> rename is not used frequently and is still accessible via `/rename`, so we
-> clobber the factory default to let the plugin use `ctrl+r` properly. See
-> the `keybinds` section in the config below.
+> recording, but OpenCode assigns it to session rename by default. The configs
+> below disable that default; renaming is still available via `/rename`.
+
+### Gemini and Fish Audio
+
+No local models are needed. Clone this repository and install its dependencies:
+
+```bash
+cd /path/to/opencode-voice
+npm install
+```
+
+Then point `cli.json` at the folder:
 
 ```json
 {
   "$schema": "https://opencode.ai/v2/cli.json",
   "keybinds": {
-    "session_rename": "none"
+    "session.rename": "none"
+  },
+  "plugins": [
+    {
+      "package": "/path/to/opencode-voice",
+      "options": {
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-3.5-flash-lite",
+        "apiKeyEnv": "GEMINI_API_KEY",
+        "sttEndpoint": "https://generativelanguage.googleapis.com/v1beta",
+        "sttModel": "gemini-3.5-flash-lite",
+        "sttApiKeyEnv": "GEMINI_API_KEY",
+        "sttLiveModel": "gemini-transcribe-live-1",
+        "sttLanguage": "pt",
+        "ttsEndpoint": "https://api.fish.audio/v1",
+        "ttsModel": "s2-pro",
+        "ttsVoice": "your-fish-audio-voice-id",
+        "ttsApiKeyEnv": "FISHAUDIO_API_KEY"
+      }
+    }
+  ]
+}
+```
+
+Set `sttLanguage` to the language you speak, or omit it to auto-detect. Omit
+`ttsVoice` to use Fish Audio's default voice.
+
+The `*ApiKeyEnv` options take the **name** of an environment variable, never the
+key itself. Export the keys in the shell that starts OpenCode, for example from a
+file only you can read:
+
+```bash
+# ~/.config/opencode/voice.env (chmod 600), sourced from ~/.bashrc
+export GEMINI_API_KEY="..."
+export FISHAUDIO_API_KEY="..."
+```
+
+Terminals that were already open don't pick up new variables. Open a new one, or
+`source` the file, before starting OpenCode.
+
+### Local models
+
+With whisper.cpp and Piper (see [Prerequisites](#prerequisites)), only the
+normalization `endpoint` and `model` are required:
+
+```json
+{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "keybinds": {
+    "session.rename": "none"
   },
   "plugins": [
     {
@@ -51,7 +123,7 @@ configure at least `endpoint` and `model`:
 
 ### Refresh cached plugin after updates
 
-If OpenCode keeps using an older published version of the plugin after an
+This applies to the npm package only. If OpenCode keeps using an older published version of the plugin after an
 update, clear the cached package and restart OpenCode:
 
 ```bash
@@ -60,7 +132,27 @@ rm -rf ~/.cache/opencode/packages/@renjfk/
 
 ## Prerequisites
 
-### Speech-to-text
+What you need depends on the services you configure:
+
+| Setup      | Requirements                                                 |
+| ---------- | ------------------------------------------------------------ |
+| Any        | `sox`, or on Linux `ffmpeg` with PulseAudio support          |
+| Gemini     | API key from [Google AI Studio](https://aistudio.google.com) |
+| Fish Audio | API key from [Fish Audio](https://fish.audio)                |
+| Local STT  | `whisper-cli` and a whisper model                            |
+| Local TTS  | `piper` and a voice model                                    |
+
+On Linux, `ffmpeg` records and plays audio when `sox` is not installed. Check
+that it can see your microphone:
+
+```bash
+ffmpeg -hide_banner -sources pulse
+```
+
+### Local speech-to-text
+
+Skip this section when using Gemini or another STT API, apart from the
+microphone and WSL2 notes.
 
 The plugin uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) via a
 `whisper-cli` binary and `sox` for microphone capture. Follow the subsection
@@ -206,7 +298,9 @@ Metal timings are hardware-dependent but typically sub-second. If your GPU
 build shows CPU-level timings, the GPU backend failed to load — on Linux,
 re-check `nvidia-smi` and rebuild with the arch code from the table above.
 
-### Text-to-speech
+### Local text-to-speech
+
+Skip this section when using Fish Audio.
 
 Install [Piper](https://github.com/rhasspy/piper):
 
@@ -282,8 +376,8 @@ For unauthenticated local endpoints (e.g. Ollama):
 - `chatTemplateKwargs` _(optional)_ - extra keyword arguments passed to the model's chat template (e.g. `{"enable_thinking": false}` for Qwen models to disable chain-of-thought)
 - `retries` _(optional)_ - number of retry attempts for transient LLM failures
 - `tmpDir` _(optional)_ - directory used for the temporary STT recording file (default `/tmp`)
-- `sttLanguage` _(optional)_ - spoken language passed to local `whisper-cli -l` (default `auto`; any whisper.cpp language code, e.g. `en`, `zh`). Can be changed at runtime via `/stt-language`
-- `trimSilence` _(optional)_ - whether to remove leading silence from recordings (default `true`). Set to `false` if your recordings are missing the first word or syllable
+- `sttLanguage` _(optional)_ - spoken language, used by local `whisper-cli` and Gemini (default `auto`; e.g. `en`, `pt`, `zh`). Can be changed at runtime via `/stt-language`
+- `trimSilence` _(optional)_ - whether to remove leading silence from recordings (default `true`; not used by live transcription). Set to `false` if your recordings are missing the first word or syllable
 
 ### Logging
 
@@ -320,6 +414,34 @@ plugin on a machine without whisper-cpp installed.
 
 OpenRouter note: when `sttEndpoint` points at `https://openrouter.ai/api/v1`, the plugin automatically uses OpenRouter's JSON/base64 transcription request format instead of multipart upload.
 
+### Gemini transcription (optional)
+
+Point `sttEndpoint` at `https://generativelanguage.googleapis.com/v1beta`. There
+are two modes:
+
+| Mode     | Enabled by           | Behavior                                                                          |
+| -------- | -------------------- | --------------------------------------------------------------------------------- |
+| Live     | `sttLiveModel` set   | Types into the prompt while you speak; not normalized, so filler words may remain |
+| Recorded | `sttLiveModel` unset | Transcribes with `sttModel` after you stop, then normalizes with the LLM          |
+
+- `sttLiveModel` _(optional)_ - Gemini Live transcription model, e.g. `gemini-transcribe-live-1`
+- `sttModel` _(optional)_ - model for recorded mode (default `gemini-3.5-flash-lite` on Gemini endpoints)
+- `sttApiKeyEnv` - environment variable containing the API key
+
+Live sessions last up to 10 minutes. If you edit the sentence being dictated, the
+plugin stops updating it so your edit is kept; the next sentence starts at the
+cursor.
+
+### Fish Audio speech (optional)
+
+Setting `ttsEndpoint` replaces Piper with [Fish Audio](https://fish.audio).
+Speech is streamed, so playback starts before the whole response is synthesized.
+
+- `ttsEndpoint` _(optional)_ - Fish Audio base URL, `https://api.fish.audio/v1`; Piper is used when unset
+- `ttsApiKeyEnv` - environment variable containing the API key
+- `ttsModel` _(optional)_ - Fish Audio model (default `s2-pro`)
+- `ttsVoice` _(optional)_ - voice ID, the last part of a `fish.audio/m/<id>` URL (default voice when unset)
+
 ### Custom prompts
 
 The LLM system prompts used for normalization can be fully replaced by pointing
@@ -351,21 +473,21 @@ If a path is not set, the built-in default prompt is used.
 
 ### Speech-to-text
 
-| Command         | Keybind    | Description                            |
-| --------------- | ---------- | -------------------------------------- |
-| `/stt-record`   | `ctrl+r`   | Start/stop recording + transcribe      |
-| `/stt-submit`   | `leader+r` | Stop recording, transcribe, and submit |
-| `/stt-stop`     |            | Cancel recording                       |
-| `/stt-model`    |            | Select whisper model                   |
-| `/stt-language` |            | Select transcription language          |
-| `/stt-mic`      |            | Select microphone                      |
+| Command         | Keybind    | Description                           |
+| --------------- | ---------- | ------------------------------------- |
+| `/stt-record`   | `ctrl+r`   | Start/stop dictation                  |
+| `/stt-submit`   | `leader+r` | Stop dictation and submit the prompt  |
+| `/stt-stop`     |            | Cancel; live text already typed stays |
+| `/stt-model`    |            | Select model (shows it in live mode)  |
+| `/stt-language` |            | Select transcription language         |
+| `/stt-mic`      |            | Select microphone                     |
 
 `/stt-mic` lists CoreAudio input devices on macOS, and PulseAudio sources on
-Linux (via `pactl`, monitor sources excluded). On systems without a supported
+Linux (via `pactl` or `ffmpeg`, monitor sources excluded). On systems without a supported
 device listing, "System default" uses sox's default device (`sox -d`).
 
 `/stt-language` offers a curated list of common languages (plus auto-detect)
-and only affects local `whisper-cli` transcription, not the STT API. Languages
+and affects local `whisper-cli` and Gemini, not other STT APIs. Languages
 outside the list can be set via the `sttLanguage` plugin option.
 
 ### Text-to-speech
@@ -378,22 +500,36 @@ then `s`.
 | `/tts-speak` | `leader+s` | Read last response aloud |
 | `/tts-mode`  | `leader+v` | Toggle auto TTS on/off   |
 | `/tts-stop`  | `escape`   | Stop playback            |
-| `/tts-voice` |            | Select TTS voice         |
+| `/tts-voice` |            | Select Piper voice       |
+
+With Fish Audio, `/tts-voice` shows the current voice; change it with the
+`ttsVoice` option.
 
 ## How it works
 
-### STT pipeline
+### Live STT pipeline (Gemini Live)
 
-1. `sox` records audio from your microphone (CoreAudio on macOS, PulseAudio on
-   Linux when `pactl` is available, sox default device otherwise)
-2. `whisper-cli` transcribes locally using a ggml model, or an OpenAI-compatible
-   API endpoint if `sttEndpoint` is configured
+1. The microphone is streamed to Gemini over a WebSocket
+2. Interim text is typed into the focused prompt input and corrected in place as
+   you speak; text already in the input is kept
+3. When you pause or stop, Gemini's final text replaces the interim text
+4. `/stt-submit` then submits the prompt with the selected agent and model
+
+OpenCode has no official plugin API for writing to the prompt input, so this
+edits the focused editor directly and may break in a future OpenCode release.
+
+### Recorded STT pipeline
+
+1. `sox` or `ffmpeg` records audio from your microphone (CoreAudio on macOS,
+   PulseAudio on Linux, sox default device otherwise)
+2. `whisper-cli` transcribes locally using a ggml model, or Gemini or an
+   OpenAI-compatible API if `sttEndpoint` is configured
 3. LLM normalizes the transcription: fixes punctuation, removes filler words,
    corrects software engineering homophones ("Jason" to "JSON", "bullion" to
    "boolean", etc.)
-4. Cleaned text opens an editable review dialog prefilled with the transcript
-   (Enter sends it, Esc cancels), or is sent directly when `/stt-submit` is
-   used. If normalization fails (e.g. LLM endpoint unreachable), the raw
+4. Cleaned text is inserted into the focused prompt input, and submitted when
+   `/stt-submit` is used. With no focused input, an editable review dialog opens
+   instead. If normalization fails (e.g. LLM endpoint unreachable), the raw
    transcription is used as a fallback so you never lose your input
 
 ### TTS pipeline
@@ -402,7 +538,8 @@ then `s`.
    text is sent to the LLM for speech normalization
 2. The LLM decides how to handle it: narrate simple answers, summarize
    code-heavy responses, or briefly notify for confirmations
-3. Piper synthesizes speech locally, piped through sox for playback
+3. Fish Audio streams the speech, or Piper synthesizes it locally, and `sox` or
+   `ffmpeg` plays it
 
 ### Auto TTS
 
@@ -411,6 +548,19 @@ When enabled (`/tts-mode`), the plugin automatically speaks:
 - Assistant responses when the session's turn finishes (succeeds or is interrupted)
 - Permission requests
 - Questions that need your answer
+
+Responses are spoken in the language they were written in. The fixed
+announcements ("Session: ...", "Ready for your input.") are in English.
+
+## Troubleshooting
+
+| Message                                              | Cause and fix                                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `GEMINI_API_KEY is not set in this terminal`         | OpenCode was started without the key. Open a new terminal or `source` your env file, then restart it   |
+| `Permission denied on the service.`                  | Gemini received no API key; same fix as above                                                          |
+| `This model ... is no longer available to new users` | Google closed that model to new accounts; choose a newer `sttModel`                                    |
+| `Fish Audio error 401`                               | `FISHAUDIO_API_KEY` is missing or invalid                                                              |
+| `No speech detected`                                 | Check the microphone with `/stt-mic`; on WSL2, see [WSL2 audio troubleshooting](#linux-including-wsl2) |
 
 ## Contributing
 
@@ -430,6 +580,7 @@ opencode-voice is open to contributions and ideas!
 ### Development
 
 ```bash
+npm run test         # node --test
 npm run check        # lint + fmt
 npm run lint         # oxlint
 npm run fmt          # oxfmt --check

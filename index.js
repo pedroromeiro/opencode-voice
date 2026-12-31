@@ -1,10 +1,11 @@
 // opencode-voice: Speech-to-text and text-to-speech for OpenCode.
 //
-// STT: Record voice via sox, transcribe with whisper-cpp, normalize with
-//      an OpenAI-compatible LLM, submit to the session.
+// STT: Record voice via sox (or ffmpeg), transcribe with whisper-cpp, Gemini,
+//      or another API, normalize with an OpenAI-compatible LLM, submit to the
+//      session.
 //
-// TTS: Auto-speak assistant responses (or read on demand) via Piper,
-//      with LLM normalization for natural speech.
+// TTS: Auto-speak assistant responses (or read on demand) via Piper or
+//      Fish Audio, with LLM normalization for natural speech.
 //
 // Prerequisites:
 //   STT: brew install whisper-cpp sox
@@ -29,11 +30,9 @@
 //
 // V2 notes:
 //   - This is the `./tui` entry of the package. Import it from cli.json plugins.
-//   - V2 2.2 has no API to write the composer text (the V1
-//     `client.tui.appendPrompt` producer was removed; `tui.prompt.append` has a
-//     consumer but no producer). /stt-submit sends the transcript directly;
-//     /stt-record opens an editable review dialog (`context.ui.dialog.prompt`)
-//     prefilled with the text: the user reviews/edits and Enter sends it.
+//   - V2 has no plugin API to write the composer text, so lib/composer.js edits
+//     the focused editor through `context.renderer`. When no input is focused,
+//     /stt-submit sends directly and /stt-record opens a review dialog.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -42,6 +41,7 @@ import { registerSTT } from "./lib/stt.js";
 import { registerTTS } from "./lib/tts.js";
 import { createClient } from "./lib/llm-client.js";
 import { createLogger } from "./lib/logger.js";
+import { createComposerWriter } from "./lib/composer.js";
 
 function loadPromptFile(filePath, logger, name) {
   if (!filePath) return null;
@@ -158,7 +158,12 @@ function createEvent(context) {
 // the V2 plugin context. Exported for tests.
 export function createApi(context, kv) {
   const dialogApi = createDialog(context);
+  const composer = {
+    createWriter: () => createComposerWriter(context.renderer),
+    submit: () => context.keymap.dispatch("prompt.submit"),
+  };
   return {
+    composer,
     client: context.client,
     kv,
     // V1 shape: `api.ui.DialogSelect` (the descriptor factory) lives next to
@@ -193,13 +198,15 @@ export function createApi(context, kv) {
       return active?.title || "";
     },
     session: {
-      // V2 2.2 has no API to write the composer text (the V1
-      // `client.tui.appendPrompt` producer was removed; the `tui.prompt.append`
-      // event it used has a consumer but no producer). Voice input therefore
-      // either sends directly (/stt-submit) or opens an editable review dialog
-      // prefilled with the transcript (/stt-record): the user reviews/edits
-      // and Enter sends it to the session.
+      // Voice input goes into the focused prompt input. Without one, it either
+      // sends directly (/stt-submit) or opens an editable review dialog
+      // prefilled with the transcript (/stt-record).
       async deliverTranscription(text, submit = false) {
+        const spoken = String(text ?? "").trim();
+        if (spoken && composer.createWriter().update(spoken)) {
+          if (submit) composer.submit();
+          return;
+        }
         const route = context.ui.router.current();
         if (route.type !== "session") {
           context.ui.toast.show({
@@ -262,9 +269,11 @@ export default Plugin.define({
 
     const kv = createStorage(context);
     const api = createApi(context, kv);
+    const disposers = [];
+    api.onDispose = (dispose) => disposers.push(dispose);
 
     const sttCommands = registerSTT(api, kv, complete, prompts, options, logger);
-    const ttsCommands = registerTTS(api, kv, complete, prompts, logger);
+    const ttsCommands = registerTTS(api, kv, complete, prompts, options, logger);
 
     context.keymap.layer(() => ({
       mode: "global",
@@ -273,6 +282,9 @@ export default Plugin.define({
 
     // The keymap layer is removed with the plugin; data listeners are not
     // scoped by the host, so they are detached here (hot reloads, TUI close).
-    return () => api.event.dispose();
+    return () => {
+      for (const dispose of disposers) dispose();
+      api.event.dispose();
+    };
   },
 });
