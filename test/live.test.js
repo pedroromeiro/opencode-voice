@@ -91,7 +91,13 @@ test("queues early audio, then reports interim, final, and one end", async () =>
     const control = startLiveTranscription({
       url: "wss://test",
       setup: { setup: {} },
-      recorder: { command: "sh", args: ["-c", "printf abcd; exec sleep 5"] },
+      recorder: {
+        command: process.execPath,
+        args: [
+          "-e",
+          "process.stdout.write('abcd'); process.stdin.on('data', () => process.exit()); setTimeout(() => {}, 5000)",
+        ],
+      },
       WebSocketImpl: FakeSocket,
       onInterim: (text) => events.push(["interim", text]),
       onFinal: (text) => events.push(["final", text]),
@@ -106,7 +112,7 @@ test("queues early audio, then reports interim, final, and one end", async () =>
       socket.emit({ setupComplete: {} });
       socket.emit({ serverContent: { interimInputTranscription: { text: "olá" } } });
       control.stop();
-    }, 300);
+    }, 1000);
   });
   assert.equal(sent[1].realtimeInput.audio.data, Buffer.from("abcd").toString("base64"));
   assert.deepEqual(events, [

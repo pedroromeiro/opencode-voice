@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildFfmpegRecordArgs, buildPlayCommand, parseFfmpegSources } from "../lib/audio.js";
+import {
+  buildFfmpegInputArgs,
+  buildFfmpegRecordArgs,
+  buildPlayCommand,
+  parseDshowDevices,
+  parseFfmpegSources,
+} from "../lib/audio.js";
 import { buildFishRequest } from "../lib/fish-audio.js";
 import {
   buildGeminiTranscriptionRequest,
@@ -50,9 +56,30 @@ test("builds Fish Audio requests, omitting the voice by default", () => {
 
 test("builds ffmpeg audio commands", () => {
   assert.equal(buildFfmpegRecordArgs(null, "/tmp/a.wav", false).includes("-af"), false);
-  assert.equal(buildFfmpegRecordArgs("RDPSource", "/tmp/a.wav", true).includes("RDPSource"), true);
-  assert.equal(buildPlayCommand(24000, true).command, "ffmpeg");
-  assert.equal(buildPlayCommand(24000, false).command, "play");
+  assert.equal(buildFfmpegRecordArgs(null, "/tmp/a.wav", true).includes("-af"), true);
+  assert.equal(buildFfmpegInputArgs(null, false).at(-1), "default");
+  assert.equal(buildFfmpegInputArgs("RDPSource", false).at(-1), "RDPSource");
+  assert.deepEqual(buildFfmpegInputArgs(null, true), ["-f", "openal", "-i", ""]);
+  assert.equal(buildFfmpegInputArgs("@device_1", true).at(-1), "audio=@device_1");
+  for (const player of ["ffplay.exe", "ffmpeg", "play"]) {
+    const { command, args } = buildPlayCommand(24000, player);
+    assert.equal(command, player);
+    assert.equal(args.includes("24000"), true);
+  }
+});
+
+test("parses DirectShow microphones, skipping cameras and log noise", () => {
+  const text = [
+    '[in#0 @ 01] "HD Camera" (video)',
+    '[in#0 @ 01]   Alternative name "@device_pnp_cam"',
+    "I2026-12-31 (10168) [INFO] [VCAMDS] ffmpeg.exe",
+    '[in#0 @ 01] "Microfone (USB)" (audio)',
+    '[in#0 @ 01]   Alternative name "@device_cm_{33D9}\\wave_{CF49}"',
+    "Error opening input file dummy.",
+  ].join("\r\n");
+  assert.deepEqual(parseDshowDevices(text), [
+    { name: "@device_cm_{33D9}\\wave_{CF49}", label: "Microfone (USB)" },
+  ]);
 });
 
 test("parses ffmpeg sources and filters out monitors", () => {

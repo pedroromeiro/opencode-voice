@@ -6,11 +6,22 @@ import {
   buildOpenRouterTranscriptionRequest,
   buildRecordArgs,
   buildWhisperArgs,
+  createRepeatFilter,
   isOpenRouterEndpoint,
-  isWSL,
   parsePactlSources,
   parsePactlSourcesShort,
 } from "../lib/stt.js";
+import { isWSL } from "../lib/audio.js";
+
+test("ignores a held record key but accepts separate presses", () => {
+  let time = 0;
+  const isRepeat = createRepeatFilter(600, () => time);
+  const press = (at) => {
+    time = at;
+    return isRepeat();
+  };
+  assert.deepEqual([0, 500, 530, 1100, 1800].map(press), [false, true, true, true, false]);
+});
 
 test("detects OpenRouter STT endpoints", () => {
   assert.equal(isOpenRouterEndpoint("https://openrouter.ai/api/v1"), true);

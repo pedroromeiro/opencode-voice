@@ -11,8 +11,8 @@
 > releases remain available on npm, and forks are welcome under the MIT license.
 
 > [!NOTE]
-> This is a modified copy. Gemini transcription, live dictation, Fish Audio, and
-> the `ffmpeg` fallback are **not** in the npm package
+> This is a modified copy. Gemini transcription, live dictation, Fish Audio,
+> native Windows support, and the `ffmpeg` fallback are **not** in the npm package
 > `@renjfk/opencode-voice`; load the plugin from a local path to use them.
 
 Speech-to-text and text-to-speech plugin for [OpenCode](https://opencode.ai/).
@@ -30,6 +30,8 @@ With Gemini Live, the text is typed into the prompt input while you speak.
 Recorded transcriptions and spoken responses go through an LLM that normalizes
 the text (fixing homophones, splitting camelCase identifiers, summarizing
 code-heavy responses, etc.).
+
+Runs on macOS, Linux, WSL2, and native Windows.
 
 ## Install
 
@@ -94,8 +96,31 @@ export GEMINI_API_KEY="..."
 export FISHAUDIO_API_KEY="..."
 ```
 
+On Windows, store them for your user from PowerShell instead:
+
+```powershell
+[Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "...", "User")
+[Environment]::SetEnvironmentVariable("FISHAUDIO_API_KEY", "...", "User")
+```
+
 Terminals that were already open don't pick up new variables. Open a new one, or
 `source` the file, before starting OpenCode.
+
+#### Windows
+
+1. Install ffmpeg, which records and plays audio, then open a new terminal:
+
+   ```powershell
+   winget install Gyan.FFmpeg
+   ```
+
+2. Clone this repository and run `npm install` in it, as above.
+3. Create `%USERPROFILE%\.config\opencode\cli.json` with the config above. Use
+   forward slashes in the path: `"package": "C:/path/to/opencode-voice"`.
+
+The default Windows microphone is used unless you choose another with
+`/stt-mic`. If nothing is recorded, enable **Settings → Privacy & security →
+Microphone → Let desktop apps access your microphone**.
 
 ### Local models
 
@@ -134,13 +159,15 @@ rm -rf ~/.cache/opencode/packages/@renjfk/
 
 What you need depends on the services you configure:
 
-| Setup      | Requirements                                                 |
-| ---------- | ------------------------------------------------------------ |
-| Any        | `sox`, or on Linux `ffmpeg` with PulseAudio support          |
-| Gemini     | API key from [Google AI Studio](https://aistudio.google.com) |
-| Fish Audio | API key from [Fish Audio](https://fish.audio)                |
-| Local STT  | `whisper-cli` and a whisper model                            |
-| Local TTS  | `piper` and a voice model                                    |
+| Setup       | Requirements                                                 |
+| ----------- | ------------------------------------------------------------ |
+| macOS       | `sox`                                                        |
+| Linux, WSL2 | `sox`, or `ffmpeg` with PulseAudio support                   |
+| Windows     | `ffmpeg` and `ffplay` on `PATH` (sox is not used)            |
+| Gemini      | API key from [Google AI Studio](https://aistudio.google.com) |
+| Fish Audio  | API key from [Fish Audio](https://fish.audio)                |
+| Local STT   | `whisper-cli` and a whisper model                            |
+| Local TTS   | `piper` and a voice model                                    |
 
 On Linux, `ffmpeg` records and plays audio when `sox` is not installed. Check
 that it can see your microphone:
@@ -148,6 +175,11 @@ that it can see your microphone:
 ```bash
 ffmpeg -hide_banner -sources pulse
 ```
+
+On WSL2, also install ffmpeg **on Windows** (`winget install Gyan.FFmpeg`, then
+reopen the terminal). The plugin plays speech through its `ffplay.exe` when that
+is on `PATH`, because WSLg can stop delivering sound while the microphone is
+open. Check with `which ffplay.exe`.
 
 ### Local speech-to-text
 
@@ -375,7 +407,7 @@ For unauthenticated local endpoints (e.g. Ollama):
 - `reasoningEffort` _(optional)_ - reasoning level for models that support it
 - `chatTemplateKwargs` _(optional)_ - extra keyword arguments passed to the model's chat template (e.g. `{"enable_thinking": false}` for Qwen models to disable chain-of-thought)
 - `retries` _(optional)_ - number of retry attempts for transient LLM failures
-- `tmpDir` _(optional)_ - directory used for the temporary STT recording file (default `/tmp`)
+- `tmpDir` _(optional)_ - directory used for the temporary STT recording file (default `/tmp`, or the user temp folder on Windows)
 - `sttLanguage` _(optional)_ - spoken language, used by local `whisper-cli` and Gemini (default `auto`; e.g. `en`, `pt`, `zh`). Can be changed at runtime via `/stt-language`
 - `trimSilence` _(optional)_ - whether to remove leading silence from recordings (default `true`; not used by live transcription). Set to `false` if your recordings are missing the first word or syllable
 
@@ -482,7 +514,7 @@ If a path is not set, the built-in default prompt is used.
 | `/stt-language` |            | Select transcription language         |
 | `/stt-mic`      |            | Select microphone                     |
 
-`/stt-mic` lists CoreAudio input devices on macOS, and PulseAudio sources on
+`/stt-mic` lists CoreAudio input devices on macOS, DirectShow devices on Windows, and PulseAudio sources on
 Linux (via `pactl` or `ffmpeg`, monitor sources excluded). On systems without a supported
 device listing, "System default" uses sox's default device (`sox -d`).
 
@@ -521,7 +553,7 @@ edits the focused editor directly and may break in a future OpenCode release.
 ### Recorded STT pipeline
 
 1. `sox` or `ffmpeg` records audio from your microphone (CoreAudio on macOS,
-   PulseAudio on Linux, sox default device otherwise)
+   PulseAudio on Linux, OpenAL or DirectShow through `ffmpeg` on Windows)
 2. `whisper-cli` transcribes locally using a ggml model, or Gemini or an
    OpenAI-compatible API if `sttEndpoint` is configured
 3. LLM normalizes the transcription: fixes punctuation, removes filler words,
@@ -538,8 +570,8 @@ edits the focused editor directly and may break in a future OpenCode release.
    text is sent to the LLM for speech normalization
 2. The LLM decides how to handle it: narrate simple answers, summarize
    code-heavy responses, or briefly notify for confirmations
-3. Fish Audio streams the speech, or Piper synthesizes it locally, and `sox` or
-   `ffmpeg` plays it
+3. Fish Audio streams the speech, or Piper synthesizes it locally, and `sox`,
+   `ffmpeg`, or on Windows and WSL2 `ffplay.exe` plays it
 
 ### Auto TTS
 
