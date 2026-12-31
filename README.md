@@ -33,27 +33,95 @@ code-heavy responses, etc.).
 
 Runs on macOS, Linux, WSL2, and native Windows.
 
-## Install
+## Requirements
 
-This is a TUI-only plugin, so it is configured in
-`~/.config/opencode/cli.json` (create it if it doesn't exist); the server-side
-`opencode.json` cannot load it.
+For the recommended setup, with Gemini and Fish Audio:
 
-> [!NOTE]
-> **Clobbering default keybinds.** This plugin uses `ctrl+r` for voice
-> recording, but OpenCode assigns it to session rename by default. The configs
-> below disable that default; renaming is still available via `/rename`.
+| Dependency                          | Needed for                               | How to get it                                   |
+| ----------------------------------- | ---------------------------------------- | ----------------------------------------------- |
+| [OpenCode](https://opencode.ai/) V2 | Running the plugin (tested on 2.7.0)     | [opencode.ai/docs](https://opencode.ai/docs/)   |
+| Git                                 | Downloading the plugin                   | [git-scm.com](https://git-scm.com/downloads)    |
+| An audio tool: `ffmpeg` or `sox`    | Recording the microphone, playing speech | See the table below                             |
+| Gemini API key                      | Transcription and text normalization     | [Google AI Studio](https://aistudio.google.com) |
+| Fish Audio API key                  | Speech                                   | [Fish Audio](https://fish.audio)                |
+| A microphone                        | Dictation                                |                                                 |
 
-### Gemini and Fish Audio
+Install the audio tool for your system:
 
-No local models are needed. Clone this repository and install its dependencies:
+| System        | Command                                                                            |
+| ------------- | ---------------------------------------------------------------------------------- |
+| Windows       | `winget install Gyan.FFmpeg`                                                       |
+| WSL2          | `sudo apt install ffmpeg` in Linux **and** `winget install Gyan.FFmpeg` in Windows |
+| Debian/Ubuntu | `sudo apt install ffmpeg`                                                          |
+| macOS         | `brew install sox`                                                                 |
+
+**Not required:** Node.js, `npm install`, whisper.cpp, or Piper. Node.js is only
+for [developing the plugin](#development); whisper.cpp and Piper are only for
+[running models locally](#local-models).
+
+- **WSL2:** speech plays through the Windows `ffplay.exe`, because WSLg can stop
+  delivering sound while the microphone is open.
+- **Linux:** `sox` is used instead of `ffmpeg` when both are installed. It then
+  also needs `libsox-fmt-pulse` and `pulseaudio-utils`.
+
+## Installation
+
+### 1. Install the dependencies
+
+Run the command for your system from the table above, open a **new** terminal, and
+check that the tools are found:
+
+| System        | Check                                                           |
+| ------------- | --------------------------------------------------------------- |
+| Windows       | `ffmpeg -version` and `ffplay -version`                         |
+| WSL2          | `ffmpeg -hide_banner -sources pulse` and `which ffplay.exe`     |
+| Debian/Ubuntu | `ffmpeg -hide_banner -sources pulse` (should list a microphone) |
+| macOS         | `sox --version`                                                 |
+
+### 2. Download the plugin
 
 ```bash
-cd /path/to/opencode-voice
-npm install
+git clone https://github.com/pedroromeiro/opencode-voice.git
 ```
 
-Then point `cli.json` at the folder:
+Keep the folder where it is: OpenCode loads the plugin from there. There is
+nothing to build.
+
+### 3. Set the API keys
+
+**Windows** (PowerShell):
+
+```powershell
+[Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "your-gemini-key", "User")
+[Environment]::SetEnvironmentVariable("FISHAUDIO_API_KEY", "your-fish-audio-key", "User")
+```
+
+**Linux, WSL2, and macOS:** create `~/.config/opencode/voice.env`:
+
+```bash
+export GEMINI_API_KEY="your-gemini-key"
+export FISHAUDIO_API_KEY="your-fish-audio-key"
+```
+
+Then make it private and load it in new terminals (use `~/.zshrc` for zsh, the
+macOS default):
+
+```bash
+chmod 600 ~/.config/opencode/voice.env
+echo '. ~/.config/opencode/voice.env' >> ~/.bashrc
+```
+
+Never put the keys in `cli.json` or in this repository.
+
+### 4. Configure OpenCode
+
+Create or edit `cli.json`:
+
+- **Windows:** `%USERPROFILE%\.config\opencode\cli.json`
+- **Linux, WSL2, and macOS:** `~/.config/opencode/cli.json`
+
+It must be `cli.json`; `opencode.json` cannot load this plugin. If the file
+already exists, merge these settings into it:
 
 ```json
 {
@@ -83,49 +151,45 @@ Then point `cli.json` at the folder:
 }
 ```
 
-Set `sttLanguage` to the language you speak, or omit it to auto-detect. Omit
-`ttsVoice` to use Fish Audio's default voice.
+Change these values:
 
-The `*ApiKeyEnv` options take the **name** of an environment variable, never the
-key itself. Export the keys in the shell that starts OpenCode, for example from a
-file only you can read:
+- `package` - full path of the folder from step 2. On Windows, use forward
+  slashes: `"C:/path/to/opencode-voice"`
+- `sttLanguage` - the language you speak, or remove the line to auto-detect
+- `ttsVoice` - a Fish Audio voice ID, or remove the line for the default voice
+
+Leave the `*ApiKeyEnv` values as they are: they are the **names** of the
+variables from step 3, not the keys.
+
+The `keybinds` entry frees `ctrl+r`, which OpenCode uses to rename sessions by
+default. Renaming is still available via `/rename`.
+
+### 5. Try it
+
+Open a **new** terminal, so the keys are loaded, and start `opencode`:
+
+1. Press `ctrl+r` and speak. The text appears in the prompt input.
+2. Press `ctrl+r` again to stop, then Enter to send.
+3. Press `ctrl+x` then `s` to hear the last response, or `ctrl+x` then `v` to
+   have every response read aloud.
+
+If something fails, see [Troubleshooting](#troubleshooting). On Windows, if
+nothing is recorded, enable **Settings → Privacy & security → Microphone → Let
+desktop apps access your microphone**. Choose another microphone with `/stt-mic`.
+
+### Updating
 
 ```bash
-# ~/.config/opencode/voice.env (chmod 600), sourced from ~/.bashrc
-export GEMINI_API_KEY="..."
-export FISHAUDIO_API_KEY="..."
+cd /path/to/opencode-voice
+git pull
 ```
 
-On Windows, store them for your user from PowerShell instead:
+Then restart OpenCode.
 
-```powershell
-[Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "...", "User")
-[Environment]::SetEnvironmentVariable("FISHAUDIO_API_KEY", "...", "User")
-```
+## Local models
 
-Terminals that were already open don't pick up new variables. Open a new one, or
-`source` the file, before starting OpenCode.
-
-#### Windows
-
-1. Install ffmpeg, which records and plays audio, then open a new terminal:
-
-   ```powershell
-   winget install Gyan.FFmpeg
-   ```
-
-2. Clone this repository and run `npm install` in it, as above.
-3. Create `%USERPROFILE%\.config\opencode\cli.json` with the config above. Use
-   forward slashes in the path: `"package": "C:/path/to/opencode-voice"`.
-
-The default Windows microphone is used unless you choose another with
-`/stt-mic`. If nothing is recorded, enable **Settings → Privacy & security →
-Microphone → Let desktop apps access your microphone**.
-
-### Local models
-
-With whisper.cpp and Piper (see [Prerequisites](#prerequisites)), only the
-normalization `endpoint` and `model` are required:
+Optional. Use whisper.cpp instead of Gemini, Piper instead of Fish Audio, or both.
+These need the tools below, and a normalization `endpoint` and `model`:
 
 ```json
 {
@@ -135,7 +199,7 @@ normalization `endpoint` and `model` are required:
   },
   "plugins": [
     {
-      "package": "@renjfk/opencode-voice",
+      "package": "/path/to/opencode-voice",
       "options": {
         "endpoint": "https://api.anthropic.com/v1",
         "model": "claude-haiku-4-5",
@@ -145,41 +209,6 @@ normalization `endpoint` and `model` are required:
   ]
 }
 ```
-
-### Refresh cached plugin after updates
-
-This applies to the npm package only. If OpenCode keeps using an older published version of the plugin after an
-update, clear the cached package and restart OpenCode:
-
-```bash
-rm -rf ~/.cache/opencode/packages/@renjfk/
-```
-
-## Prerequisites
-
-What you need depends on the services you configure:
-
-| Setup       | Requirements                                                 |
-| ----------- | ------------------------------------------------------------ |
-| macOS       | `sox`                                                        |
-| Linux, WSL2 | `sox`, or `ffmpeg` with PulseAudio support                   |
-| Windows     | `ffmpeg` and `ffplay` on `PATH` (sox is not used)            |
-| Gemini      | API key from [Google AI Studio](https://aistudio.google.com) |
-| Fish Audio  | API key from [Fish Audio](https://fish.audio)                |
-| Local STT   | `whisper-cli` and a whisper model                            |
-| Local TTS   | `piper` and a voice model                                    |
-
-On Linux, `ffmpeg` records and plays audio when `sox` is not installed. Check
-that it can see your microphone:
-
-```bash
-ffmpeg -hide_banner -sources pulse
-```
-
-On WSL2, also install ffmpeg **on Windows** (`winget install Gyan.FFmpeg`, then
-reopen the terminal). The plugin plays speech through its `ffplay.exe` when that
-is on `PATH`, because WSLg can stop delivering sound while the microphone is
-open. Check with `which ffplay.exe`.
 
 ### Local speech-to-text
 
@@ -358,6 +387,8 @@ curl -L -o ~/.local/share/piper-voices/en_US-ryan-high.onnx.json \
   https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx.json
 ```
 
+## Configuration
+
 ### LLM endpoint
 
 An OpenAI-compatible LLM endpoint is required for text normalization. For
@@ -373,7 +404,7 @@ option is optional - omit it for unauthenticated endpoints like Ollama.
 {
   "plugins": [
     {
-      "package": "@renjfk/opencode-voice",
+      "package": "/path/to/opencode-voice",
       "options": {
         "endpoint": "https://api.anthropic.com/v1",
         "model": "claude-haiku-4-5",
@@ -390,7 +421,7 @@ For unauthenticated local endpoints (e.g. Ollama):
 {
   "plugins": [
     {
-      "package": "@renjfk/opencode-voice",
+      "package": "/path/to/opencode-voice",
       "options": {
         "endpoint": "http://localhost:11434/v1",
         "model": "llama3.2"
@@ -429,7 +460,7 @@ plugin on a machine without whisper-cpp installed.
 {
   "plugins": [
     {
-      "package": "@renjfk/opencode-voice",
+      "package": "/path/to/opencode-voice",
       "options": {
         "sttEndpoint": "http://127.0.0.1:8000/v1",
         "sttModel": "whisper-large-v3-turbo",
@@ -484,7 +515,7 @@ up or how responses are spoken.
 {
   "plugins": [
     {
-      "package": "@renjfk/opencode-voice",
+      "package": "/path/to/opencode-voice",
       "options": {
         "sttPrompt": "~/.config/opencode/stt-prompt.md",
         "ttsAutoPrompt": "~/.config/opencode/tts-auto-prompt.md",
@@ -610,6 +641,8 @@ opencode-voice is open to contributions and ideas!
 - `build:` build system, CI/CD changes
 
 ### Development
+
+Requires Node.js 24. Run `npm install` once, then:
 
 ```bash
 npm run test         # node --test
