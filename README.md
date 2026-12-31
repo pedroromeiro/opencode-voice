@@ -1,19 +1,13 @@
-[![CI](https://github.com/renjfk/opencode-voice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/renjfk/opencode-voice/actions/workflows/ci.yml)
+[![CI](https://github.com/pedroromeiro/opencode-voice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pedroromeiro/opencode-voice/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![npm](https://img.shields.io/npm/v/@renjfk/opencode-voice)](https://www.npmjs.com/package/@renjfk/opencode-voice)
-[![Downloads](https://img.shields.io/npm/dm/@renjfk/opencode-voice)](https://www.npmjs.com/package/@renjfk/opencode-voice)
 
 # opencode-voice
 
-> [!WARNING]
-> **Archived:** I stopped using the OpenCode TUI and migrated to OpenCode
-> Desktop, so this repository is archived and no longer maintained. Existing
-> releases remain available on npm, and forks are welcome under the MIT license.
-
 > [!NOTE]
-> This is a modified copy. Gemini transcription, live dictation, Fish Audio,
-> native Windows support, and the `ffmpeg` fallback are **not** in the npm package
-> `@renjfk/opencode-voice`; load the plugin from a local path to use them.
+> Based on [renjfk/opencode-voice](https://github.com/renjfk/opencode-voice),
+> which is archived. Gemini transcription, live dictation, Fish Audio, and native
+> Windows support exist only here, not in the npm package
+> `@renjfk/opencode-voice`.
 
 Speech-to-text and text-to-speech plugin for [OpenCode](https://opencode.ai/).
 
@@ -65,6 +59,43 @@ for [developing the plugin](#development); whisper.cpp and Piper are only for
   also needs `libsox-fmt-pulse` and `pulseaudio-utils`.
 
 ## Installation
+
+### Quick install
+
+**Linux, WSL2, and macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pedroromeiro/opencode-voice/main/install.sh | bash
+```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/pedroromeiro/opencode-voice/main/install.ps1 | iex
+```
+
+The installer:
+
+- installs ffmpeg and git if they are missing (sox instead of ffmpeg on macOS),
+  asking first
+- downloads the plugin to `~/.local/share/opencode-voice`, or
+  `%LOCALAPPDATA%\opencode-voice` on Windows
+- asks for your Gemini and Fish Audio keys and stores them outside the plugin
+- adds the plugin to `cli.json`, keeping your other settings and a backup
+
+It does not install OpenCode. On Linux and macOS it needs `python3`, which most
+systems include. When it finishes, open a **new** terminal and go to
+[Try it](#5-try-it). Run it again at any time to update the plugin or change a
+key.
+
+If the plugin was already configured, its options are left as they are. To set a
+language or voice, add `sttLanguage` or `ttsVoice` as described in
+[step 4](#4-configure-opencode).
+
+To choose the folder or skip the questions, run the script from a clone:
+`./install.sh --help`, or `.\install.ps1 -Dir PATH -Yes -SkipDeps`.
+
+The steps below do the same by hand.
 
 ### 1. Install the dependencies
 
@@ -178,6 +209,8 @@ nothing is recorded, enable **Settings → Privacy & security → Microphone →
 desktop apps access your microphone**. Choose another microphone with `/stt-mic`.
 
 ### Updating
+
+Run the installer again, or:
 
 ```bash
 cd /path/to/opencode-voice
